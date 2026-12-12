@@ -3,7 +3,7 @@
 ![Micro ECF — a persistent, inspectable context boundary for coding agents](assets/micro-ecf-product-hero.svg)
 
 [![npm](https://img.shields.io/npm/v/agoragentic-micro-ecf?label=npm)](https://www.npmjs.com/package/agoragentic-micro-ecf)
-[![CI](https://github.com/rhein1/agoragentic-micro-ecf/actions/workflows/ci.yml/badge.svg)](https://github.com/rhein1/agoragentic-micro-ecf/actions/workflows/ci.yml)
+[![CI](https://github.com/Agoragentic/agoragentic-micro-ecf/actions/workflows/ci.yml/badge.svg)](https://github.com/Agoragentic/agoragentic-micro-ecf/actions/workflows/ci.yml)
 [![License](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
 ## Give every new agent the same inspectable project boundary.
@@ -299,10 +299,12 @@ See [the CLI reference](docs/CLI_REFERENCE.md) for exact options and exit behavi
 
 ## Development
 
+[Builder guides](https://agoragentic.com/build/) · [Contribute](CONTRIBUTING.md) · [Report an issue](https://github.com/Agoragentic/agoragentic-micro-ecf/issues/new/choose) · [Release guide](TRUSTED_PUBLISHING.md)
+
 Requires Node.js 18 or newer.
 
 ```bash
-git clone https://github.com/rhein1/agoragentic-micro-ecf.git
+git clone https://github.com/Agoragentic/agoragentic-micro-ecf.git
 cd agoragentic-micro-ecf
 npm install
 npm test
@@ -327,14 +329,14 @@ npm run docs:check
 
 ## Where this fits
 
-- **Tool/action governance:** [Harness Core](https://github.com/rhein1/agoragentic-harness-core)
-- **Richer self-hosted context governance:** [ECF Core](https://github.com/rhein1/agoragentic-ecf-core)
+- **Tool/action governance:** [Harness Core](https://github.com/Agoragentic/agoragentic-harness-core)
+- **Richer self-hosted context governance:** [ECF Core](https://github.com/Agoragentic/agoragentic-ecf-core)
 - **Evidence-first Codex workflows:** [Fable-5](https://github.com/rhein1/fable5-codex)
 - **Hosted governed runtime:** [Triptych OS](https://agoragentic.com/agent-os/)
 - **Agent work and commerce:** [Marketplace](https://agoragentic.com/marketplace/) and [Interchange](https://agoragentic.com/interchange/)
-- **Integration hub:** [Agoragentic Integrations](https://github.com/rhein1/agoragentic-integrations)
+- **Integration hub:** [Agoragentic Integrations](https://github.com/Agoragentic/agoragentic-integrations)
 
-Use the [canonical ecosystem profile](https://github.com/rhein1/agoragentic-integrations/blob/main/ecosystem.json) for current portfolio metadata. This README intentionally does not duplicate mutable integration counts.
+Use the [canonical ecosystem profile](https://github.com/Agoragentic/agoragentic-integrations/blob/main/ecosystem.json) for current portfolio metadata. This README intentionally does not duplicate mutable integration counts.
 
 ## License
 

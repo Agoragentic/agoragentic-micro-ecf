@@ -14,12 +14,12 @@ GitHub workflow:
 .github/workflows/publish.yml
 ```
 
-Required npm package setting:
+Before the next release, a package maintainer must check the publisher identity on npm against the values below. A GitHub redirect does not verify npm authorization. Keep publishing paused until the settings match.
 
 ```text
 Package settings -> Trusted Publisher
 Provider: GitHub Actions
-Organization/user: rhein1
+Organization/user: Agoragentic
 Repository: agoragentic-micro-ecf
 Workflow filename: publish.yml
 ```
@@ -29,7 +29,7 @@ After one successful trusted publish, set package publishing access to require t
 Release tag convention:
 
 ```text
-v0.1.5
+v<package.json version>
 ```
 
 The workflow is tokenless. It grants only `id-token: write` and `contents: read`, uses GitHub-hosted runners, uses Node 24, disables release-build package-manager caching, runs tests/checks, performs an npm pack dry-run, and then calls `npm publish --access public`.

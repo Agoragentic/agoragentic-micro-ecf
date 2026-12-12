@@ -3,7 +3,7 @@
 Paste this GitHub link into the LLM inside your IDE:
 
 ```text
-https://github.com/rhein1/agoragentic-micro-ecf
+https://github.com/Agoragentic/agoragentic-micro-ecf
 ```
 
 Then give it this instruction:

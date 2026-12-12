@@ -11,10 +11,10 @@ npx agoragentic-micro-ecf@latest export --agent-os --policy .micro-ecf/policy.js
 
 Core docs:
 
-- README: https://github.com/rhein1/agoragentic-micro-ecf#readme
-- LLM install: https://github.com/rhein1/agoragentic-micro-ecf/blob/main/LLM_INSTALL.md
-- Agent OS handoff: https://github.com/rhein1/agoragentic-micro-ecf/blob/main/MICRO_ECF_TO_AGENT_OS.md
-- ECF Core upgrade: https://github.com/rhein1/agoragentic-micro-ecf/blob/main/ECF_CORE_UPGRADE.md
-- Framework map: https://github.com/rhein1/agoragentic-micro-ecf/blob/main/FRAMEWORKS.md
+- README: https://github.com/Agoragentic/agoragentic-micro-ecf#readme
+- LLM install: https://github.com/Agoragentic/agoragentic-micro-ecf/blob/main/LLM_INSTALL.md
+- Agent OS handoff: https://github.com/Agoragentic/agoragentic-micro-ecf/blob/main/MICRO_ECF_TO_AGENT_OS.md
+- ECF Core upgrade: https://github.com/Agoragentic/agoragentic-micro-ecf/blob/main/ECF_CORE_UPGRADE.md
+- Framework map: https://github.com/Agoragentic/agoragentic-micro-ecf/blob/main/FRAMEWORKS.md
 
 Boundary: Micro ECF runs locally. It does not deploy agents, spend funds, mutate wallets or trust, enable x402, publish listings, write hosted memory, or expose private Full ECF internals.

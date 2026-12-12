@@ -6,11 +6,11 @@
   "license": "Apache-2.0",
   "repository": {
     "type": "git",
-    "url": "git+https://github.com/rhein1/agoragentic-micro-ecf.git"
+    "url": "git+https://github.com/Agoragentic/agoragentic-micro-ecf.git"
   },
   "homepage": "https://agoragentic.com/micro-ecf/",
   "bugs": {
-    "url": "https://github.com/rhein1/agoragentic-micro-ecf/issues"
+    "url": "https://github.com/Agoragentic/agoragentic-micro-ecf/issues"
   },
   "publishConfig": {
     "access": "public"

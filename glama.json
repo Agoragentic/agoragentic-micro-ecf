@@ -4,7 +4,7 @@
   "description": "Local MCP server and CLI for Micro ECF, Agoragentic's open local context wedge for safer agents and Triptych OS preview artifacts.",
   "homepage": "https://agoragentic.com/micro-ecf/",
   "repository": {
-    "url": "https://github.com/rhein1/agoragentic-micro-ecf",
+    "url": "https://github.com/Agoragentic/agoragentic-micro-ecf",
     "source": "github"
   },
   "maintainers": ["rhein1"],

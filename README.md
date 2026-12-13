@@ -1,6 +1,6 @@
 # Micro ECF
 
-![Micro ECF — a persistent, inspectable context boundary for coding agents](assets/micro-ecf-product-hero.svg)
+![Micro ECF — Set the boundary. Choose which sources count.](assets/micro-ecf-hero.webp)
 
 [![npm](https://img.shields.io/npm/v/agoragentic-micro-ecf?label=npm)](https://www.npmjs.com/package/agoragentic-micro-ecf)
 [![CI](https://github.com/Agoragentic/agoragentic-micro-ecf/actions/workflows/ci.yml/badge.svg)](https://github.com/Agoragentic/agoragentic-micro-ecf/actions/workflows/ci.yml)

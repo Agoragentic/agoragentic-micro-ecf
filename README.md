@@ -341,3 +341,9 @@ Use the [canonical ecosystem profile](https://github.com/Agoragentic/agoragentic
 ## License
 
 Apache-2.0. See [LICENSE](LICENSE).
+
+## Check source freshness before export
+
+Run `micro-ecf doctor --dir .` in the project. Changed and missing paths refer to previously indexed sources. To discover additions or recover after a move, run `micro-ecf index .`, then `micro-ecf build-packet` and `micro-ecf export --agent-os`. These commands refresh generated evidence. They do not rewrite your source files or deploy an agent. An empty index, a stale packet, or unverifiable local sources block context export. Checks cover at most 500 sources, 2 MiB per file and 32 MiB total. Supply positive integers up to 500 for `--max-files` and 2097152 for `--max-file-bytes`. If indexing would exceed the overall limit, narrow the selection and retry. The prior index stays in place. For a nested MCP artifact directory, pass `--root path/to/artifacts --dir .` from the project root. The default source root is the artifact directory’s parent.
+
+The CLI still reads each eligible source on every index. Unchanged entries keep their original indexing time. Repeating `index` and `build-packet` skips writes for identical generated artifacts up to 4 MiB. Larger artifacts are regenerated. Timestamps indicate when the content was built. Run `doctor` for a current check. A change to the agent goal or allowed and blocked context requires a new packet even if the source files stayed the same. Run `build-packet` after any policy edit to update the summary and preview, then explicitly export again.

@@ -4,6 +4,16 @@ All notable changes to Micro ECF are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/), and this project follows semantic versioning for public CLI/schema surfaces.
 
+## [0.1.6] - 2026-12-15
+
+### Fixed
+- Recheck indexed source freshness before search, source reads, packet builds, exports and MCP context operations.
+- Preserve prior generated maps when bounded indexing limits or malformed prior output prevent a safe rebuild.
+- Support explicit project roots for nested MCP artifact directories and synchronize generated writes only when content changes.
+
+### Added
+- Regression coverage for edited, moved, stale, malformed and over-limit source inputs.
+
 ## [0.1.5] - 2026-07-22
 
 ### Added

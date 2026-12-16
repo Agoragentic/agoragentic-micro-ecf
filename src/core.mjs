@@ -1,6 +1,7 @@
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 
 export const REQUIRED_SECTIONS = [
   'agent_manifest',
@@ -221,6 +222,49 @@ export function writeJson(filePath, value) {
   return resolved;
 }
 
+// Compare the newly generated data, never an mtime or a cached source hash.
+// Only the generation time differs on a no-op build.
+function previousArtifact(filePath) {
+  try {
+    const stat = fs.lstatSync(filePath);
+    if (stat.isFile() && stat.size <= 4 * 1024 * 1024) return readJson(filePath);
+  } catch (error) {
+    if (error.code !== 'ENOENT' && !(error instanceof SyntaxError)) throw error;
+  }
+  return null;
+}
+
+function validTime(value, latest) {
+  return typeof value === 'string' && Number.isFinite(Date.parse(value))
+    && new Date(value).toISOString() === value && value <= latest;
+}
+
+function writeGenerated(filePath, value, timeKey = 'generated_at', previous = previousArtifact(filePath)) {
+  if (validTime(previous?.[timeKey], value[timeKey]) &&
+      isDeepStrictEqual({ ...previous, [timeKey]: value[timeKey] }, value)) {
+    return path.resolve(filePath);
+  }
+  return writeJson(filePath, value);
+}
+
+// Indexing still rescans the entire allowed set. Preserve the original
+// observation time only for an otherwise identical source and citation.
+export function writeSourceMap(filePath, sourceMap) {
+  const previous = previousArtifact(filePath);
+  if (previous?.schema !== sourceMap.schema || !Array.isArray(previous.sources)) {
+    return writeJson(filePath, sourceMap);
+  }
+  const byPath = new Map(previous.sources.map(row => [row?.path, row]));
+  const sources = sourceMap.sources.map(row => {
+    const prior = byPath.get(row.path);
+    const indexed_at = prior?.provenance?.indexed_at;
+    if (!validTime(indexed_at, row.provenance.indexed_at)) return row;
+    const candidate = { ...row, provenance: { ...row.provenance, indexed_at } };
+    return isDeepStrictEqual(candidate, prior) ? candidate : row;
+  });
+  return writeGenerated(filePath, { ...sourceMap, sources }, 'generated_at', previous);
+}
+
 export function readPolicy(policyPath) {
   const resolved = path.resolve(policyPath);
   const policy = readJson(resolved);
@@ -380,18 +424,21 @@ export function installProject({
 
   const root = path.resolve(targetDir);
   const resolvedOutput = path.resolve(outputDir || path.join(root, DEFAULT_OUTPUT_DIR));
+  indexLimits({ maxFiles, maxFileBytes });
   initProject({ targetDir: root, force });
 
   const policyPath = path.join(resolvedOutput, 'policy.json');
   const sourceMap = indexSources(root, { policyPath, maxFiles, maxFileBytes });
-  const sourceMapPath = writeJson(path.join(resolvedOutput, 'source-map.json'), sourceMap);
+  const sourceMapPath = writeSourceMap(path.join(resolvedOutput, 'source-map.json'), sourceMap);
   const built = buildArtifacts({
+    projectRoot: root,
     policyPath,
     sourceMapPath,
     outputDir: resolvedOutput,
   });
   const harnessOutput = path.join(resolvedOutput, 'harness-export.json');
   exportAgentOsHarness({
+    projectRoot: root,
     policyPath,
     outputPath: harnessOutput,
     baseUrl,
@@ -588,19 +635,44 @@ When asked "are you using Micro ECF?", answer in one of these forms:
 `;
 }
 
+const MAX_SOURCES = 500;
+const MAX_INPUT_BYTES = 2 * 1024 * 1024;
+const MAX_TOTAL_BYTES = 32 * 1024 * 1024;
+
+function indexLimits({ maxFiles = MAX_SOURCES, maxFileBytes = 200_000 }) {
+  function limit(value, name, max) {
+    const n = Number(value);
+    if (!Number.isSafeInteger(n) || n < 1 || n > max) {
+      throw new Error('--' + name + ' must be an integer from 1 to ' + max);
+    }
+    return n;
+  }
+  return {
+    maxFiles: limit(maxFiles, 'max-files', MAX_SOURCES),
+    maxFileBytes: limit(maxFileBytes, 'max-file-bytes', MAX_INPUT_BYTES),
+  };
+}
+
 export function indexSources(inputPath, options = {}) {
-  const root = path.resolve(inputPath || process.cwd());
+  // Walk only the selected input. Store citations in the same coordinate
+  // system used by doctor, build, MCP and downstream Harness consumers.
+  const input = path.resolve(inputPath || process.cwd());
+  const root = path.resolve(options.projectRoot || input);
+  const selection = path.relative(root, input);
+  if (path.isAbsolute(selection) || selection.split(path.sep)[0] === '..') {
+    throw new Error('Select an input inside the project or set --dir to its project root.');
+  }
   const policy = options.policyPath && fs.existsSync(options.policyPath)
     ? readPolicy(options.policyPath).policy
     : null;
-  const maxFiles = Number(options.maxFiles || 500);
-  const maxFileBytes = Number(options.maxFileBytes || 200_000);
+  const { maxFiles, maxFileBytes } = indexLimits(options);
+  let total = 0;
   const now = new Date().toISOString();
   const sources = [];
   const blocked = [];
   const generated = [];
 
-  walk(root, (filePath) => {
+  walk(input, (filePath) => {
     const rel = relativePortable(root, filePath);
     const generatedReason = getGeneratedArtifactReason(filePath, rel);
     if (generatedReason) {
@@ -631,6 +703,10 @@ export function indexSources(inputPath, options = {}) {
       return;
     }
 
+    total += stat.size;
+    if (stat.size > MAX_INPUT_BYTES || total > MAX_TOTAL_BYTES) {
+      throw new Error('Index exceeds the 2 MiB file or 32 MiB total freshness limit. Narrow the selected sources.');
+    }
     const buffer = fs.readFileSync(filePath);
     const sha = sha256(buffer);
     sources.push({
@@ -916,6 +992,62 @@ export function scanProject({ targetDir = process.cwd(), policyPath = null, maxF
   };
 }
 
+// Check exactly the indexed inputs. Discovery of new files belongs to index.
+export function sourceMapFreshness(root, sourceMap, policy, packet) {
+  const changed = [], missing = [], seen = new Set();
+  let checked = 0, total = 0;
+  const result = (status, reason) => ({
+    name: 'source_freshness', status, reason, checked, changed, missing,
+    ok: status === 'fresh', severity: status === 'fresh' ? 'ok' : 'error',
+  });
+  if (sourceMap?.schema !== 'agoragentic.micro-ecf.source-map.v1' ||
+      !Array.isArray(sourceMap.sources) || sourceMap.sources.length > MAX_SOURCES) {
+    return result('unknown', 'invalid_or_oversized_index');
+  }
+  if (sourceMap.sources.length === 0) return result('unknown', 'empty_index');
+  for (const source of sourceMap.sources) {
+    const name = source?.path;
+    if (typeof name !== 'string' || seen.has(name) || /[:\\\0]/.test(name) ||
+        name.split('/').some(part => !part || part === '..' || part === '.') ||
+        getBlockReason(name, policy) || !/^sha256:[a-f0-9]{64}$/.test(source.hash)) {
+      return result('unknown', 'invalid_index_entry');
+    }
+    seen.add(name);
+    let file = root;
+    try {
+      for (const part of name.split('/')) {
+        file = path.join(file, part);
+        if (fs.lstatSync(file).isSymbolicLink()) return result('unknown', 'linked_input');
+      }
+      const stat = fs.statSync(file);
+      total += stat.size;
+      if (!stat.isFile() || stat.size > MAX_INPUT_BYTES || total > MAX_TOTAL_BYTES) {
+        return result('unknown', 'input_exceeds_limit');
+      }
+      checked++;
+      if ('sha256:' + sha256(fs.readFileSync(file)) !== source.hash) changed.push(name);
+    } catch (error) {
+      if (error.code === 'ENOENT') missing.push(name);
+      else return result('unknown', 'input_unavailable');
+    }
+  }
+  if (changed.length || missing.length) return result('stale', 'indexed_sources_changed');
+  if (packet !== undefined) {
+    const expected = buildContextPacket(policy, sourceMap);
+    // Policy changes can leave source hashes and packet_id unchanged.
+    if (Object.keys(expected).some(key => key !== 'created_at' &&
+        !isDeepStrictEqual(packet?.[key], expected[key]))) {
+      return result('stale', 'packet_out_of_date');
+    }
+  }
+  return result('fresh', 'indexed_sources_match');
+}
+
+function requireFresh(check) {
+  if (!check.ok) throw new Error('Context needs attention (' + check.reason +
+    '). Run micro-ecf index . and micro-ecf build-packet in the source project before exporting.');
+}
+
 export function doctorProject({ targetDir = process.cwd(), outputDir = null } = {}) {
   const root = path.resolve(targetDir);
   const resolvedOutput = path.resolve(outputDir || path.join(root, DEFAULT_OUTPUT_DIR));
@@ -946,7 +1078,16 @@ export function doctorProject({ targetDir = process.cwd(), outputDir = null } = 
 
   if (fs.existsSync(policyPath)) {
     try {
-      readPolicy(policyPath);
+      const { policy } = readPolicy(policyPath);
+      if (fs.existsSync(path.join(resolvedOutput, 'source-map.json'))) {
+        try {
+          const map = readJson(path.join(resolvedOutput, 'source-map.json'));
+          const packetPath = path.join(resolvedOutput, 'context-packet.json');
+          checks.push(sourceMapFreshness(root, map, policy, fs.existsSync(packetPath) ? readJson(packetPath) : null));
+        } catch {
+          checks.push({ name: 'source_freshness', ok: false, status: 'unknown', severity: 'error', reason: 'unreadable_artifact' });
+        }
+      }
       checks.push({ name: 'policy_valid', ok: true, severity: 'ok' });
     } catch (err) {
       checks.push({ name: 'policy_valid', ok: false, severity: 'error', message: err.message });
@@ -971,7 +1112,9 @@ export function doctorProject({ targetDir = process.cwd(), outputDir = null } = 
     checks,
     next_steps: errors.length === 0
       ? ['micro-ecf scan --dir .', 'micro-ecf export --agent-os']
-      : ['micro-ecf plan --dir .', 'micro-ecf install --dir . --yes'],
+      : errors.some(c => c.name === 'source_freshness')
+        ? ['micro-ecf index .', 'micro-ecf build-packet', 'micro-ecf export --agent-os']
+        : ['micro-ecf plan --dir .', 'micro-ecf install --dir . --yes'],
   };
 }
 
@@ -1227,17 +1370,20 @@ export function buildDeploymentPreview(policy, artifactRefs = {}) {
   };
 }
 
-export function buildArtifacts({ policyPath, sourceMapPath, outputDir = DEFAULT_OUTPUT_DIR } = {}) {
+export function buildArtifacts({ policyPath, sourceMapPath, projectRoot, outputDir = DEFAULT_OUTPUT_DIR } = {}) {
   const resolvedOutput = path.resolve(outputDir);
   const resolvedPolicy = path.resolve(policyPath || path.join(resolvedOutput, 'policy.json'));
   const { policy } = readPolicy(resolvedPolicy);
   const resolvedSourceMap = path.resolve(sourceMapPath || path.join(resolvedOutput, 'source-map.json'));
-  const sourceMap = fs.existsSync(resolvedSourceMap)
+  const hasMap = fs.existsSync(resolvedSourceMap);
+  const sourceMap = hasMap
     ? readJson(resolvedSourceMap)
-    : indexSources(defaultIndexRoot(resolvedOutput), { policyPath: resolvedPolicy });
+    : indexSources(projectRoot || defaultIndexRoot(resolvedOutput), { policyPath: resolvedPolicy });
+  const freshness = sourceMapFreshness(projectRoot || defaultIndexRoot(resolvedOutput), sourceMap, policy);
+  requireFresh(freshness);
 
   fs.mkdirSync(resolvedOutput, { recursive: true });
-  writeJson(resolvedSourceMap, sourceMap);
+  if (!hasMap) writeJson(resolvedSourceMap, sourceMap);
 
   const artifactRefs = {
     context_packet: `${DEFAULT_OUTPUT_DIR}/context-packet.json`,
@@ -1251,10 +1397,10 @@ export function buildArtifacts({ policyPath, sourceMapPath, outputDir = DEFAULT_
   const deploymentPreview = buildDeploymentPreview(policy, artifactRefs);
 
   const outputs = {
-    context_packet: writeJson(path.join(resolvedOutput, 'context-packet.json'), contextPacket),
-    policy_summary: writeJson(path.join(resolvedOutput, 'policy-summary.json'), policySummary),
+    context_packet: writeGenerated(path.join(resolvedOutput, 'context-packet.json'), contextPacket, 'created_at'),
+    policy_summary: writeGenerated(path.join(resolvedOutput, 'policy-summary.json'), policySummary),
     source_map: resolvedSourceMap,
-    deployment_preview: writeJson(path.join(resolvedOutput, 'deployment-preview.json'), deploymentPreview),
+    deployment_preview: writeGenerated(path.join(resolvedOutput, 'deployment-preview.json'), deploymentPreview),
   };
 
   return {
@@ -1267,7 +1413,7 @@ export function buildArtifacts({ policyPath, sourceMapPath, outputDir = DEFAULT_
   };
 }
 
-function defaultIndexRoot(outputDir) {
+export function defaultIndexRoot(outputDir) {
   return path.basename(outputDir) === DEFAULT_OUTPUT_DIR
     ? path.dirname(outputDir)
     : process.cwd();
@@ -1389,19 +1535,30 @@ export function buildHarnessPacket(policy, {
 }
 
 export function exportAgentOsHarness({
+  projectRoot,
+  sourceMapPath,
+  packetPath,
   policyPath,
   outputPath,
   baseUrl = DEFAULT_BASE_URL,
   artifactRefs = {},
 } = {}) {
   const { policy, resolved } = readPolicy(policyPath);
+  const directory = path.dirname(resolved);
+  const mapFile = sourceMapPath || path.join(directory, 'source-map.json');
+  const packetFile = packetPath || path.join(directory, 'context-packet.json');
+  if (!fs.existsSync(mapFile) || !fs.existsSync(packetFile)) {
+    throw new Error('Missing source map or packet. Re-index and build the context packet before export.');
+  }
+  const freshness = sourceMapFreshness(projectRoot || defaultIndexRoot(directory), readJson(mapFile), policy, readJson(packetFile));
+  requireFresh(freshness);
   const packet = buildHarnessPacket(policy, {
     baseUrl,
     policyPath: relativePortable(process.cwd(), resolved),
     artifactRefs,
   });
   const resolvedOutput = outputPath ? writeJson(outputPath, packet) : null;
-  return { packet, output: resolvedOutput };
+  return { packet, output: resolvedOutput, freshness };
 }
 
 export function searchSourceMap(sourceMap, query, limit = 10) {

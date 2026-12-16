@@ -9,6 +9,7 @@ import {
   readJson,
   readPolicy,
   searchSourceMap,
+  sourceMapFreshness,
 } from './core.mjs';
 import {
   buildMicroEcfContextPack,
@@ -118,8 +119,12 @@ const TOOLS = [
   },
 ];
 
-export async function startStdioMcpServer({ root }) {
+export async function startStdioMcpServer({ root, projectRoot }) {
   const resolvedRoot = path.resolve(root);
+  const project = path.resolve(projectRoot || path.dirname(resolvedRoot));
+  const rel = path.relative(project, resolvedRoot);
+  if (!rel || rel === '..' || rel.startsWith('..' + path.sep) || path.isAbsolute(rel))
+    throw Error('The artifact directory must be inside the Micro ECF project.');
   const rl = readline.createInterface({
     input: process.stdin,
     crlfDelay: Infinity,
@@ -129,7 +134,7 @@ export async function startStdioMcpServer({ root }) {
     if (!line.trim()) continue;
     const request = JSON.parse(line);
     try {
-      const result = await handleRequest(request, resolvedRoot);
+      const result = await handleRequest(request, resolvedRoot, project);
       writeResponse({ jsonrpc: '2.0', id: request.id, result });
     } catch (err) {
       writeResponse({
@@ -144,7 +149,7 @@ export async function startStdioMcpServer({ root }) {
   }
 }
 
-async function handleRequest(request, root) {
+async function handleRequest(request, root, projectRoot) {
   if (request.method === 'initialize') {
     return {
       protocolVersion: '2024-11-05',
@@ -165,7 +170,7 @@ async function handleRequest(request, root) {
   if (request.method === 'tools/call') {
     const name = request.params?.name;
     const args = request.params?.arguments || {};
-    const payload = await callTool(name, args, root);
+    const payload = await callTool(name, args, root, projectRoot);
     return {
       content: [
         {
@@ -179,16 +184,18 @@ async function handleRequest(request, root) {
   return {};
 }
 
-async function callTool(name, args, root) {
+async function callTool(name, args, root, projectRoot) {
   const policyPath = path.join(root, 'policy.json');
   const sourceMapPath = path.join(root, 'source-map.json');
 
   if (name === 'micro_ecf.search_context') {
+    requireFreshContext(root, projectRoot);
     const sourceMap = readJson(sourceMapPath);
     return searchSourceMap(sourceMap, args.query, Number(args.limit || 10));
   }
 
   if (name === 'micro_ecf.get_source') {
+    requireFreshContext(root, projectRoot);
     const sourceMap = readJson(sourceMapPath);
     const source = (sourceMap.sources || []).find((entry) => (
       entry.id === args.source_id || entry.path === args.path
@@ -203,6 +210,7 @@ async function callTool(name, args, root) {
 
   if (name === 'micro_ecf.build_packet') {
     return buildArtifacts({
+      projectRoot,
       policyPath,
       sourceMapPath,
       outputDir: root,
@@ -215,7 +223,8 @@ async function callTool(name, args, root) {
     if (relativeOutput === '..' || relativeOutput.startsWith(`..${path.sep}`) || path.isAbsolute(relativeOutput)) {
       throw new Error('Harness export output must stay within the configured Micro ECF artifact root');
     }
-    const { output } = exportAgentOsHarness({
+    const { output, freshness } = exportAgentOsHarness({
+      projectRoot,
       policyPath,
       outputPath,
       baseUrl: DEFAULT_BASE_URL,
@@ -224,20 +233,21 @@ async function callTool(name, args, root) {
     return {
       ok: true,
       output,
+      freshness,
       no_spend: true,
     };
   }
 
   if (name === 'micro_ecf.status') {
     return buildMicroEcfResidentStatus({
-      targetDir: path.dirname(root),
+      targetDir: projectRoot,
       outputDir: root,
     });
   }
 
   if (name === 'micro_ecf.context_pack') {
     return buildMicroEcfContextPack({
-      targetDir: path.dirname(root),
+      targetDir: projectRoot,
       outputDir: root,
       task: args.task,
     });
@@ -245,26 +255,37 @@ async function callTool(name, args, root) {
 
   if (name === 'micro_ecf.worklog_status') {
     return buildWorklogStatus({
-      targetDir: path.dirname(root),
+      targetDir: projectRoot,
       outputDir: root,
     });
   }
 
   if (name === 'micro_ecf.handoff') {
     return buildHandoff({
-      targetDir: path.dirname(root),
+      targetDir: projectRoot,
       outputDir: root,
     });
   }
 
   if (name === 'micro_ecf.work_memory') {
     return readWorklogArtifacts({
-      targetDir: path.dirname(root),
+      targetDir: projectRoot,
       outputDir: root,
     });
   }
 
   throw new Error(`Unknown tool: ${name}`);
+}
+
+function requireFreshContext(root, projectRoot) {
+  const policy = readPolicy(path.join(root, 'policy.json')).policy;
+  const sourceMap = readJson(path.join(root, 'source-map.json'));
+  const packetPath = path.join(root, 'context-packet.json');
+  const packet = fs.existsSync(packetPath) ? readJson(packetPath) : null;
+  const check = sourceMapFreshness(projectRoot, sourceMap, policy, packet);
+  if (!check.ok) {
+    throw new Error(`Context is not fresh (${check.reason}); run micro-ecf index . and micro-ecf build-packet in the source project.`);
+  }
 }
 
 function artifactRefsFor(root) {
@@ -281,7 +302,10 @@ function writeResponse(response) {
 }
 
 if (process.argv[1] && process.argv[1].endsWith('mcp-server.mjs')) {
-  startStdioMcpServer({ root: process.argv[2] || '.micro-ecf' }).catch((err) => {
+  const rootArg = process.argv[2] || '.micro-ecf';
+  const dirIndex = process.argv.indexOf('--dir');
+  const projectRoot = dirIndex >= 0 ? process.argv[dirIndex + 1] : undefined;
+  startStdioMcpServer({ root: rootArg, projectRoot }).catch((err) => {
     console.error(JSON.stringify({ ok: false, error: err.message }, null, 2));
     process.exit(1);
   });

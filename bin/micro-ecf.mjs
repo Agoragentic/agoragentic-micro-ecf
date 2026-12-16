@@ -9,6 +9,7 @@ import {
   buildEcfSpec,
   buildExplanation,
   buildInstallPlan,
+  defaultIndexRoot,
   diffEcfMd,
   doctorProject,
   exportAgentOsHarness,
@@ -21,6 +22,7 @@ import {
   scanProject,
   searchSourceMap,
   writeJson,
+  writeSourceMap,
 } from '../src/core.mjs';
 import {
   buildMicroEcfContextPack,
@@ -82,12 +84,12 @@ Usage:
   micro-ecf lint [ECF.md]
   micro-ecf diff <before ECF.md> <after ECF.md>
   micro-ecf spec [--json]
-  micro-ecf index <path> [--policy .micro-ecf/policy.json] [--output-dir .micro-ecf]
+  micro-ecf index <path> [--dir project-root] [--policy .micro-ecf/policy.json] [--output-dir .micro-ecf]
   micro-ecf build-packet [--policy .micro-ecf/policy.json] [--source-map .micro-ecf/source-map.json] [--output-dir .micro-ecf]
   micro-ecf export --agent-os [--policy .micro-ecf/policy.json] [--output .micro-ecf/harness-export.json]
   micro-ecf search --query "..." [--root .micro-ecf] [--limit 10]
   micro-ecf validate-policy [--policy .micro-ecf/policy.json]
-  micro-ecf serve-mcp [--root .micro-ecf]
+  micro-ecf serve-mcp [--root .micro-ecf] [--dir project]
 
 LLM-safe install flow:
   1. Run micro-ecf explain or micro-ecf plan first.
@@ -154,11 +156,12 @@ function commandIndex(flags) {
   const outputDir = path.resolve(flags['output-dir'] || DEFAULT_OUTPUT_DIR);
   const policyPath = flags.policy || path.join(outputDir, 'policy.json');
   const sourceMap = indexSources(inputPath, {
+    projectRoot: flags.dir || defaultIndexRoot(outputDir),
     policyPath,
     maxFiles: flags['max-files'],
     maxFileBytes: flags['max-file-bytes'],
   });
-  const outputPath = writeJson(path.join(outputDir, 'source-map.json'), sourceMap);
+  const outputPath = writeSourceMap(path.join(outputDir, 'source-map.json'), sourceMap);
   return {
     ok: true,
     output: path.relative(process.cwd(), outputPath).replace(/\\/g, '/'),
@@ -169,6 +172,7 @@ function commandIndex(flags) {
 function commandBuildPacket(flags) {
   const outputDir = flags['output-dir'] || DEFAULT_OUTPUT_DIR;
   return buildArtifacts({
+    projectRoot: flags.dir,
     policyPath: flags.policy || path.join(outputDir, 'policy.json'),
     sourceMapPath: flags['source-map'] || path.join(outputDir, 'source-map.json'),
     outputDir,
@@ -191,7 +195,10 @@ function commandExport(flags) {
     deployment_preview: flags['deployment-preview'] || `${DEFAULT_OUTPUT_DIR}/deployment-preview.json`,
   };
 
-  const { output: written } = exportAgentOsHarness({
+  const { output: written, freshness } = exportAgentOsHarness({
+    projectRoot: flags.dir,
+    sourceMapPath: flags['source-map'],
+    packetPath: flags['context-packet'],
     policyPath,
     outputPath,
     baseUrl,
@@ -202,6 +209,7 @@ function commandExport(flags) {
   return {
     ok: true,
     output: relativeOutput,
+    freshness,
     next_step: `AGORAGENTIC_API_KEY=amk_your_api_key npx agoragentic-os deploy preview --file ${relativeOutput}`,
     key_recovery: {
       cli: 'npx agoragentic-os quickstart --name my-agent --type both',
@@ -364,7 +372,7 @@ async function main() {
     const { resolved } = readPolicy(flags.policy || flags._[0] || path.join(DEFAULT_OUTPUT_DIR, 'policy.json'));
     output({ ok: true, policy: path.relative(process.cwd(), resolved).replace(/\\/g, '/') });
   } else if (command === 'serve-mcp') {
-    await startStdioMcpServer({ root: path.resolve(flags.root || DEFAULT_OUTPUT_DIR) });
+    await startStdioMcpServer({ root: path.resolve(flags.root || DEFAULT_OUTPUT_DIR), projectRoot: flags.dir });
   } else {
     throw new Error(`Unknown command: ${command}`);
   }

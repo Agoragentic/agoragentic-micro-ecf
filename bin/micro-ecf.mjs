@@ -9,6 +9,7 @@ import {
   buildEcfSpec,
   buildExplanation,
   buildInstallPlan,
+  defaultIndexRoot,
   diffEcfMd,
   doctorProject,
   exportAgentOsHarness,
@@ -83,7 +84,7 @@ Usage:
   micro-ecf lint [ECF.md]
   micro-ecf diff <before ECF.md> <after ECF.md>
   micro-ecf spec [--json]
-  micro-ecf index <path> [--policy .micro-ecf/policy.json] [--output-dir .micro-ecf]
+  micro-ecf index <path> [--dir project-root] [--policy .micro-ecf/policy.json] [--output-dir .micro-ecf]
   micro-ecf build-packet [--policy .micro-ecf/policy.json] [--source-map .micro-ecf/source-map.json] [--output-dir .micro-ecf]
   micro-ecf export --agent-os [--policy .micro-ecf/policy.json] [--output .micro-ecf/harness-export.json]
   micro-ecf search --query "..." [--root .micro-ecf] [--limit 10]
@@ -155,6 +156,7 @@ function commandIndex(flags) {
   const outputDir = path.resolve(flags['output-dir'] || DEFAULT_OUTPUT_DIR);
   const policyPath = flags.policy || path.join(outputDir, 'policy.json');
   const sourceMap = indexSources(inputPath, {
+    projectRoot: flags.dir || defaultIndexRoot(outputDir),
     policyPath,
     maxFiles: flags['max-files'],
     maxFileBytes: flags['max-file-bytes'],

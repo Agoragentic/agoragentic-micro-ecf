@@ -654,7 +654,14 @@ function indexLimits({ maxFiles = MAX_SOURCES, maxFileBytes = 200_000 }) {
 }
 
 export function indexSources(inputPath, options = {}) {
-  const root = path.resolve(inputPath || process.cwd());
+  // Walk only the selected input. Store citations in the same coordinate
+  // system used by doctor, build, MCP and downstream Harness consumers.
+  const input = path.resolve(inputPath || process.cwd());
+  const root = path.resolve(options.projectRoot || input);
+  const selection = path.relative(root, input);
+  if (path.isAbsolute(selection) || selection.split(path.sep)[0] === '..') {
+    throw new Error('Select an input inside the project or set --dir to its project root.');
+  }
   const policy = options.policyPath && fs.existsSync(options.policyPath)
     ? readPolicy(options.policyPath).policy
     : null;
@@ -665,7 +672,7 @@ export function indexSources(inputPath, options = {}) {
   const blocked = [];
   const generated = [];
 
-  walk(root, (filePath) => {
+  walk(input, (filePath) => {
     const rel = relativePortable(root, filePath);
     const generatedReason = getGeneratedArtifactReason(filePath, rel);
     if (generatedReason) {
@@ -1406,7 +1413,7 @@ export function buildArtifacts({ policyPath, sourceMapPath, projectRoot, outputD
   };
 }
 
-function defaultIndexRoot(outputDir) {
+export function defaultIndexRoot(outputDir) {
   return path.basename(outputDir) === DEFAULT_OUTPUT_DIR
     ? path.dirname(outputDir)
     : process.cwd();

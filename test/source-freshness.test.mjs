@@ -7,6 +7,34 @@ import { spawnSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { doctorProject, indexSources } from '../src/core.mjs';
 
+test('a directory selection stays project-relative through build and export', t => {
+  const project = fs.mkdtempSync(path.join(os.tmpdir(), 'ecf-subtree-'));
+  t.after(() => fs.rmSync(project, { recursive: true, force: true }));
+  const cli = fileURLToPath(new URL('../bin/micro-ecf.mjs', import.meta.url));
+  const run = (...args) => spawnSync(process.execPath, [cli, ...args], {
+    cwd: project, encoding: 'utf8', timeout: 15000,
+  });
+  const folder = path.join(project, '.micro-ecf');
+  fs.mkdirSync(folder);
+  fs.copyFileSync(new URL('../policy.example.json', import.meta.url), path.join(folder, 'policy.json'));
+  fs.mkdirSync(path.join(project, 'docs'));
+  const selected = path.join(project, 'docs', 'guide.md');
+  const other = path.join(project, 'guide.md');
+  fs.writeFileSync(selected, 'Selected');
+  fs.writeFileSync(other, 'Unrelated');
+  for (const args of [['index', './docs'], ['build-packet'], ['export', '--agent-os']]) {
+    const result = run(...args);
+    assert.equal(result.status, 0, result.stderr);
+  }
+  const map = JSON.parse(fs.readFileSync(path.join(folder, 'source-map.json'), 'utf8'));
+  assert.deepEqual(map.sources.map(row => row.path), ['docs/guide.md']);
+  fs.writeFileSync(other, 'Selected');
+  fs.writeFileSync(selected, 'Changed');
+  assert.notEqual(run('export', '--agent-os').status, 0);
+  assert.notEqual(run('build-packet').status, 0);
+  assert.notEqual(run('index', '..').status, 0);
+});
+
 test('doctor and export identify edited, moved and out-of-date packet inputs', t => {
   const project = fs.mkdtempSync(path.join(os.tmpdir(), 'source-history-'));
   t.after(() => fs.rmSync(project, { recursive: true, force: true }));

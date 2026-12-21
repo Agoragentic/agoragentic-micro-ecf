@@ -10,6 +10,16 @@
 
 **Micro ECF adds a persistent local context contract to a repository.** It records which sources are allowed, which remain blocked, where context came from, what an agent should inspect next, and what may be exported into a no-spend Triptych OS (Agent OS) preview.
 
+**[Start building](https://agoragentic.com/build/)** · [Give this to your AI](https://agoragentic.com/build/#give-to-ai) · [Setup instructions](https://agoragentic.com/agent-setup.md)
+
+**Preview a local governance profile** from a reviewed checkout of [Integrations PR #696](https://github.com/Agoragentic/agoragentic-integrations/pull/696) with Node.js 20+. This command is pending release. Replace `../your-project` with an authorized local directory.
+
+```sh
+node sdk/node/agent-os.js onboard --auto --profile explorer --dir ../your-project
+```
+
+Review the marker inventory first. After owner confirmation, `--apply` builds a Micro ECF packet from the generated `WORKSPACE.md` alone and verifies it with Harness Core. Inspect `.agoragentic/onboarding/.micro-ecf/source-map.json` before expanding context. Ask before installing software, changing files or creating an account.
+
 ```bash
 npx agoragentic-micro-ecf@latest init --dir .
 ```
